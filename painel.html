@@ -56,6 +56,7 @@ tr.det td{white-space:normal;background:var(--navy-950);color:var(--cream)}
 .tag.site{background:#2d4a36}.tag.pag{background:#3b3550}.tag.outra{background:#4a3a2a}
 .tag.reemb{background:#5a2b2b}
 .tag.zelle{background:#1f4a5a}.tag.pend{background:#7a5a10}.tag.canc{background:#5a2b2b}.tag.conf{background:#2d4a36}
+.vm{margin:0 0 16px;padding:18px;border:1px solid var(--cream);border-radius:10px}.vm h3{margin:0 0 6px}.vm .g{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;margin:12px 0}.vm label{display:grid;gap:4px;font-size:13px}.vm input,.vm select{padding:8px;border-radius:6px;border:1px solid var(--cream);background:transparent;color:inherit}.vm option{color:#111}.vm .ok{color:#8fd3a0}.vm .err{color:#e0796b}.zforma{margin:6px 8px 0 0;padding:6px;border-radius:6px;background:transparent;color:inherit;border:1px solid var(--cream)}.zforma option{color:#111}
 .zbtn{margin:6px 8px 0 0;padding:6px 12px;border-radius:6px;border:1px solid var(--cream);background:transparent;color:var(--cream);cursor:pointer}.zbtn.ok{background:#2d4a36;border-color:#2d4a36}
 svg text{fill:var(--muted);font-size:11px}
 #login{max-width:360px;margin:12vh auto;padding:28px;background:var(--navy-900);border:1px solid var(--navy-700);border-radius:12px}
@@ -118,7 +119,24 @@ svg text{fill:var(--muted);font-size:11px}
       <select id="fTipo" aria-label="Tipo"><option value="">Todos os tipos</option><option value="standard">Standard</option><option value="vip">VIP</option><option value="rei">REI</option></select>
       <select id="fOrigem" aria-label="Origem"><option value="">Todas as origens</option><option value="site">Site</option><option value="pag">pag.metodorei.com</option><option value="outra">PDV / manual</option><option value="zelle">Zelle</option></select>
       <button class="btn ghost" id="csvPedidos">Baixar CSV</button>
+      <button class="btn" id="vmAbrir" type="button">+ Venda manual</button>
     </div>
+    <form class="vm" id="vmBox" hidden>
+      <h3>Venda manual</h3>
+      <p class="muted">Para quem pagou por fora (dinheiro, Zelle, maquininha…). Cria o pedido na Square como pago, avisa o Salee.ai e manda os ingressos (QR) por e-mail.</p>
+      <div class="g">
+        <label>Evento<select name="evento" id="vmEvento"></select></label>
+        <label>Tipo de ingresso<select name="tipo" id="vmTipo"></select></label>
+        <label>Quantidade<input name="qtd" type="number" min="1" max="20" value="1"></label>
+        <label>Nome do comprador<input name="comprador" required></label>
+        <label>E-mail (para os ingressos)<input name="email" type="email"></label>
+        <label>WhatsApp<input name="telefone"></label>
+        <label>Como pagou<select name="forma"><option value="dinheiro">Dinheiro</option><option value="zelle">Zelle</option><option value="maquininha">Cartão na maquininha</option><option value="outro">Outro</option></select></label>
+        <label>Valor recebido (US$) <span class="muted" id="vmCheio"></span><input name="total" type="number" min="0" step="0.01"></label>
+        <label>Observação<input name="obs" placeholder="Ex.: pagou na porta"></label>
+      </div>
+      <button class="btn" type="submit">Registrar venda</button> <button class="btn ghost" type="button" id="vmFechar">Fechar</button> <span id="vmMsg"></span>
+    </form>
     <p class="muted" id="contaPedidos"></p>
     <div class="tabela"><table><thead><tr><th>Data</th><th>Nº</th><th>Comprador</th><th>Produto / evento</th><th>Tipo</th><th class="n">Qtd</th><th class="n">Total</th><th>Origem</th></tr></thead><tbody id="pedidos"></tbody></table></div>
   </section>
@@ -154,9 +172,9 @@ svg text{fill:var(--muted);font-size:11px}
   const dataBR = (iso) => iso ? new Date(iso).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit", year: "2-digit", timeZone: "America/New_York" }) : "";
   const diaNY = (iso) => new Date(iso).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
   const TIPOS = { standard: "Standard", vip: "VIP", rei: "REI" };
-  const ORIGEM = { site: "Site", pag: "pag.metodorei", outra: "PDV / manual", zelle: "Zelle" };
+  const ORIGEM = { site: "Site", pag: "pag.metodorei", outra: "PDV / manual", zelle: "Zelle / venda manual" };
   const ZST = { pendente: ["pend", "pagamento pendente"], confirmado: ["conf", "Zelle confirmado"], cancelado: ["canc", "cancelado"] };
-  const zTag = (l) => l.origem === "zelle" ? ` <span class="tag ${ZST[l.zelle_status][0]}">${ZST[l.zelle_status][1]}</span>` : "";
+  const zTag = (l) => l.origem === "zelle" ? ` <span class="tag ${ZST[l.zelle_status][0]}">${l.zelle_status === "confirmado" ? "pago · " + esc(l.metodo || "Zelle") + (l.manual ? " (manual)" : "") : ZST[l.zelle_status][1]}</span>` : "";
   const MR = "__mr", TODAS = "__todas";
   let V = null, L = null, aba = "vendas";
 
@@ -346,7 +364,7 @@ svg text{fill:var(--muted);font-size:11px}
       if (zb) {
         zb.disabled = true;
         try {
-          const r = await api("/api/painel/vendas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: zb.dataset.z, status: zb.dataset.s }) });
+          const r = await api("/api/painel/vendas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: zb.dataset.z, status: zb.dataset.s, forma: ((document.querySelector(`.zforma[data-zf="${zb.dataset.z}"]`) || {}).value) || undefined }) });
           if (!r.ok) throw new Error(r.erro || "erro");
           if (r.email === "erro") alert("Pagamento confirmado e pedido criado, mas o e-mail não foi enviado: " + r.email_erro + ". Envie o link dos ingressos pelo WhatsApp ou tente de novo.");
           await carregar(true);
@@ -367,13 +385,54 @@ svg text{fill:var(--muted);font-size:11px}
         ${l.utm ? `<p><b>Origem (UTM)</b> ${esc(l.utm)}</p>` : ""}
         ${l.origem === "zelle" ? `<p><b>Zelle</b> status: ${ZST[l.zelle_status][1]}${l.zelle_confirmado_em ? " em " + new Date(l.zelle_confirmado_em).toLocaleString("pt-BR", { timeZone: "America/New_York" }) : ""}. Confira no banco um Zelle de ${usd(l.total)} de ${esc(l.comprador)} (código ${esc(l.numero)}).<br>
           ${l.zelle_status === "confirmado" ? `E-mail com os ingressos: ${l.email_status === "enviado" ? "enviado para " + esc(l.email) : l.email_status === "erro" ? '<b style="color:#e0796b">não enviado (' + esc(l.email_erro) + ")</b>" : "—"}<br>` : "Ao confirmar, o pedido é criado na Square como pago por Zelle e os ingressos (QR code) vão por e-mail para o comprador.<br>"}
-          ${l.zelle_status !== "confirmado" ? `<button type="button" class="zbtn ok" data-z="${esc(l.id)}" data-s="confirmado">Confirmar pagamento e enviar ingressos</button>` : ""}${l.zelle_status === "confirmado" && l.email_status !== "enviado" ? `<button type="button" class="zbtn ok" data-z="${esc(l.id)}" data-s="confirmado">Tentar enviar o e-mail de novo</button>` : ""}${l.zelle_status === "pendente" ? `<button type="button" class="zbtn" data-z="${esc(l.id)}" data-s="cancelado">Cancelar reserva</button>` : ""}${l.zelle_status === "cancelado" ? `<button type="button" class="zbtn" data-z="${esc(l.id)}" data-s="pendente">Voltar para pendente</button>` : ""}</p>` : ""}
+          ${l.zelle_status !== "confirmado" ? `<select class="zforma" aria-label="Como pagou" data-zf="${esc(l.id)}"><option value="zelle">Pago por Zelle</option><option value="dinheiro">Pago em dinheiro</option><option value="maquininha">Pago na maquininha</option><option value="outro">Pago de outra forma</option></select><button type="button" class="zbtn ok" data-z="${esc(l.id)}" data-s="confirmado">Marcar como pago e enviar ingressos</button>` : ""}${l.obs ? `<br>Obs.: ${esc(l.obs)}` : ""}${l.zelle_status === "confirmado" && l.email_status !== "enviado" ? `<button type="button" class="zbtn ok" data-z="${esc(l.id)}" data-s="confirmado">Tentar enviar o e-mail de novo</button>` : ""}${l.zelle_status === "pendente" ? `<button type="button" class="zbtn" data-z="${esc(l.id)}" data-s="cancelado">Cancelar reserva</button>` : ""}${l.zelle_status === "cancelado" ? `<button type="button" class="zbtn" data-z="${esc(l.id)}" data-s="pendente">Voltar para pendente</button>` : ""}</p>` : ""}
         ${l.ingressos.length ? `<p><b>Ingressos</b><br>${l.ingressos.map((x) => `${esc(x.codigo)} — ${esc(x.titular)}${x.email ? " · " + esc(x.email) : ""}`).join("<br>")}</p>` : ""}
         <p>${l.recibo ? `<a href="${esc(l.recibo)}" target="_blank" rel="noopener">Recibo Square</a>` : ""}${l.link ? ` · <a href="${esc(l.link)}" target="_blank" rel="noopener">Página de confirmação / ingressos</a>` : ""}</p></td>`;
       tr.after(det);
     };
   }
   ["#busca", "#fEvento", "#fTipo", "#fOrigem"].forEach((s) => $(s).addEventListener("input", renderPedidos));
+
+  // ---------- venda manual ----------
+  const vm = $("#vmBox");
+  const hojeISO = new Date().toISOString().slice(0, 10);
+  function vmEventos() {
+    const evs = (V && V.eventos ? V.eventos : []).filter((e) => e.precos && Object.keys(e.precos).length && !e.esgotado && (!e.fim || e.fim >= hojeISO));
+    $("#vmEvento").innerHTML = evs.map((e) => `<option value="${esc(e.slug)}">${esc(e.marca)} ${esc(e.cidade)} · ${esc(e.datas_texto || e.inicio || "")}</option>`).join("") || '<option value="">Nenhum evento aberto</option>';
+    vmTipos();
+  }
+  function vmTipos() {
+    const e = (V.eventos || []).find((x) => x.slug === $("#vmEvento").value) || {};
+    $("#vmTipo").innerHTML = Object.entries(e.tipos || {}).map(([k, n]) => `<option value="${esc(k)}">${esc(n)} · US$${e.precos[k]}</option>`).join("");
+    vmTotal();
+  }
+  function vmTotal() {
+    const e = (V.eventos || []).find((x) => x.slug === $("#vmEvento").value) || {};
+    const v = ((e.precos || {})[$("#vmTipo").value] || 0) * Math.max(1, Number(vm.qtd.value) || 1);
+    $("#vmCheio").textContent = `(preço cheio US$${v})`; vm.total.value = v; vm.total.max = v;
+  }
+  $("#vmAbrir").addEventListener("click", () => { vm.hidden = false; $("#vmMsg").textContent = ""; vmEventos(); vm.comprador.focus(); });
+  $("#vmFechar").addEventListener("click", () => { vm.hidden = true; });
+  $("#vmEvento").addEventListener("change", vmTipos);
+  $("#vmTipo").addEventListener("change", vmTotal);
+  vm.qtd.addEventListener("input", vmTotal);
+  vm.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const msg = $("#vmMsg"), btn = vm.querySelector('button[type="submit"]');
+    msg.className = ""; msg.textContent = "Registrando…"; btn.disabled = true;
+    try {
+      const r = await api("/api/painel/vendas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        acao: "venda_manual", evento: vm.evento.value, tipo: vm.tipo.value, qtd: vm.qtd.value, comprador: vm.comprador.value, email: vm.email.value,
+        telefone: vm.telefone.value, forma: vm.forma.value, total: vm.total.value, obs: vm.obs.value }) });
+      if (!r.ok) throw new Error(r.erro || "erro");
+      msg.className = "ok";
+      msg.innerHTML = `Venda registrada (${esc(r.id)}). ` + (r.email === "enviado" ? "Ingressos enviados por e-mail." : r.email === "sem_email" ? "Sem e-mail: envie o link dos ingressos pelo WhatsApp." : "E-mail não enviado: " + esc(r.email_erro || "")) +
+        (r.link ? ` <a href="${esc(r.link)}" target="_blank" rel="noopener">Abrir ingressos</a>` : "");
+      vm.comprador.value = ""; vm.email.value = ""; vm.telefone.value = ""; vm.obs.value = "";
+      await carregar(true);
+    } catch (err) { msg.className = "err"; msg.textContent = "Não foi possível registrar: " + err.message; }
+    btn.disabled = false;
+  });
 
   // ---------- leads ----------
   async function carregarLeads(novo) {

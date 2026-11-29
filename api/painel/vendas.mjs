@@ -1,7 +1,9 @@
 // Vendas: Square (site, funis e outras) + carrinhos do Salee.ai em pag.metodorei.com (evento, tipo e ingressos gratuitos).
 import { config, json, corpo, limpa } from "../_lib/square.mjs";
 import { storeAtivo, listarZelle, lerZelle, gravar, caminhoZelle } from "../_lib/leads-store.mjs";
-import { confirmarZelle } from "../_lib/zelle.mjs";
+import crypto from "node:crypto";
+import { confirmarZelle, FORMAS, formaDe } from "../_lib/zelle.mjs";
+import { evento, emailOk } from "../_lib/square.mjs";
 import { codigoIngresso } from "../_lib/square.mjs";
 import { sessaoValida, vendas, ghlAtivo, pedidosGhl, juntar, listaEventos } from "../_lib/painel.mjs";
 let cache = { chave: "", ate: 0, dados: null };
@@ -12,7 +14,7 @@ function linhaZelle(z) {
   return {
     id: z.id, numero: z.id, data: z.data, origem: "zelle", zelle_status: z.status, zelle_confirmado_em: z.confirmado_em || "",
     total, desconto: z.desconto / 100, reembolso: 0, taxa: 0, liquido: ok ? total : 0, recibo: "", ref_ghl: "",
-    descricao: `${z.marca} ${z.cidade} · ${z.tipo_nome}`, metodo: "Zelle", produto: z.marca, metodo_rei: true,
+    descricao: `${z.marca} ${z.cidade} · ${z.tipo_nome}`, metodo: FORMAS[formaDe(z)].nome, forma: formaDe(z), manual: z.origem === "painel", obs: z.obs || "", produto: z.marca, metodo_rei: true,
     evento: z.evento, tipo: z.tipo, tipo_nome: z.tipo_nome, qtd: ok || z.status === "pendente" ? z.qtd : 0, cupom: z.cupom || "",
     utm: Object.entries(z.utm || {}).map(([k, v]) => `${k}=${v}`).join(" "), idioma: z.idioma || "",
     comprador: z.comprador, email: z.email, telefone: z.telefone, link: z.link || "", pedido_square: z.pedido || "",
@@ -21,16 +23,53 @@ function linhaZelle(z) {
   };
 }
 
-// POST {id, status: confirmado|cancelado|pendente} → muda o status de uma reserva Zelle
+// POST {acao: "venda_manual", ...} → registra venda paga por fora (dinheiro, Zelle, maquininha, outro):
+// cria a reserva já confirmada, o pedido na Square como pagamento externo, avisa o Salee.ai e manda os ingressos por e-mail.
+async function vendaManual(b, res) {
+  if (!storeAtivo()) return json(res, 503, { erro: "Armazenamento indisponível" });
+  const ev = evento(limpa(b.evento, 60));
+  if (!ev) return json(res, 400, { erro: "Escolha o evento" });
+  const t = ev.tiers[b.tipo];
+  if (!t) return json(res, 400, { erro: "Escolha o tipo de ingresso" });
+  const forma = FORMAS[b.forma] ? b.forma : "";
+  if (!forma) return json(res, 400, { erro: "Escolha como foi pago" });
+  const comprador = limpa(b.comprador, 80), email = limpa(b.email, 120).toLowerCase(), telefone = limpa(b.telefone, 30);
+  if (!comprador) return json(res, 400, { erro: "Informe o nome do comprador" });
+  if (email && !emailOk(email)) return json(res, 400, { erro: "E-mail inválido" });
+  const qtd = Math.max(1, Math.min(20, parseInt(b.qtd, 10) || 1));
+  const unit = Math.round(t.preco * 100), subtotal = unit * qtd;
+  const vazio = b.total === "" || b.total === undefined || b.total === null;
+  const total = vazio ? subtotal : Math.round(Number(b.total) * 100);
+  if (!(total >= 0) || total > subtotal) return json(res, 400, { erro: "Valor recebido deve ir de 0 até o preço cheio" });
+  const id = "Z" + crypto.randomBytes(4).toString("hex").toUpperCase().slice(0, 6);
+  const z = {
+    id, data: new Date().toISOString(), status: "pendente", origem: "painel", forma, obs: limpa(b.obs, 300),
+    evento: ev.slug, marca: ev.marca || "Método REI", cidade: ev.cidade, tipo: b.tipo, tipo_nome: t.nome, qtd,
+    unit, subtotal, desconto: subtotal - total, total, cupom: "", comprador, email, telefone, idioma: "pt", convidados: [], utm: {}, ref: "",
+  };
+  try { await confirmarZelle(z); }
+  catch (e) { console.error("venda manual", e.message); return json(res, 502, { erro: "Não foi possível criar o pedido: " + e.message }); }
+  z.status = "confirmado";
+  z.confirmado_em = new Date().toISOString();
+  z.historico = [{ status: "confirmado", em: z.confirmado_em, forma, manual: true }];
+  await gravar(caminhoZelle(id), z);
+  cache.ate = 0;
+  json(res, 200, { ok: true, id, link: z.link || "", email: z.email_status || "", email_erro: z.email_erro || "" });
+}
+
+// POST {id, status: confirmado|cancelado|pendente, forma?, obs?} → muda o status de uma reserva (Zelle do site ou venda manual)
 async function mudarZelle(req, res) {
   let b;
   try { b = await corpo(req); } catch { return json(res, 400, { erro: "pedido" }); }
+  if (b.acao === "venda_manual") return vendaManual(b, res);
   const id = limpa(b.id, 12), status = String(b.status || "");
   if (!/^Z[0-9A-F]{6}$/.test(id) || !["confirmado", "cancelado", "pendente"].includes(status)) return json(res, 400, { erro: "dados" });
   const z = await lerZelle(id);
   if (!z) return json(res, 404, { erro: "nao_encontrado" });
   if (z.pedido && status !== "confirmado") return json(res, 409, { erro: "Já confirmado: o pedido foi criado na Square. Para desfazer, reembolse/cancele lá." });
   if (status === "confirmado") {
+    if (!z.pedido && FORMAS[b.forma]) z.forma = b.forma; // marcar como pago: como o dinheiro chegou
+    if (b.obs) z.obs = limpa(b.obs, 300);
     try { await confirmarZelle(z); }
     catch (e) { console.error("zelle confirmar", e.message); await gravar(caminhoZelle(id), z); return json(res, 502, { erro: "Não foi possível criar o pedido: " + e.message }); }
   }
