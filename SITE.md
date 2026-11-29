@@ -17,3 +17,4 @@
 
 - 2026-11-06 — cloned real source; added SITE.md
 - 2026-11-18 — affiliate tracking `?ref=CODE` (`assets/rei-ref.js`, injected by `eventos/build.mjs` into every page). GHL setup: `REF-TRACKING-GHL.md`
+- 2026-11-28 — fix: compra com 2+ ingressos sem e-mail de convidado falhava na Square (metadado vazio em line_items[n].metadata[email]). Corrigido em `api/checkout/pay.mjs` e `api/_lib/zelle.mjs` (commit c729637), testado no sandbox
