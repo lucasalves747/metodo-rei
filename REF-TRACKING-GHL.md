@@ -1,3 +1,5 @@
+> **Obsoleto desde 29/11/2026:** pag.metodorei.com foi desativado (DNS apagado). O checkout agora é só em www.metodorei.com, e o rastreamento de afiliados usa assets/rei-ref.js com o cadastro central (events.arenaglobalcenter.com). Mantido só como histórico.
+
 # Referral tracking (?ref=CODE) — GoHighLevel setup
 
 The site (metodorei.com) loads `/assets/rei-ref.js` on every page. It saves `?ref=CODE` for 30 days in a cookie on `.metodorei.com` and in localStorage, then adds the code to internal links, checkout links, WhatsApp messages and forms.
