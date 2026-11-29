@@ -28,7 +28,8 @@ async function criarPedido(z) {
       quantity: "1",
       base_price_money: { amount: z.unit, currency: "USD" },
       note: p.nome.slice(0, 500),
-      metadata: { titular: p.nome.slice(0, 255), email: p.email.slice(0, 255), n: String(i + 1), ...(p.convidado ? { convidado: "1" } : {}) },
+      // A Square recusa metadado vazio (400 "Missing required parameter"): o e-mail só vai quando o convidado tiver um.
+      metadata: { titular: p.nome.slice(0, 255), n: String(i + 1), ...(p.email ? { email: p.email.slice(0, 255) } : {}), ...(p.convidado ? { convidado: "1" } : {}) },
     })),
     metadata: {
       evento: ev.slug, tipo: z.tipo, idioma: z.idioma || "pt", comprador: z.comprador.slice(0, 255), email: z.email, telefone: z.telefone, zelle: z.id,
