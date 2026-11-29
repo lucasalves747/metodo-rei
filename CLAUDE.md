@@ -71,3 +71,6 @@ Está vendendo ingressos: teste no sandbox Square antes de qualquer mudança no 
 - **Afiliados:** `assets/rei-ref.js` é o script padrão (`arena-events/public/assets/ref.js` + configuração do REI); cadastro central no arena-events, lido por `api/painel/afiliados.mjs` com `AFILIADOS_CHAVE` (env da Vercel). Aba Afiliados no painel.
 - **pag.metodorei.com desativado** (DNS apagado): o checkout é só no site principal. `REF-TRACKING-GHL.md` ficou obsoleto.
 - Este site segue o padrão de venda descrito em `../CLAUDE.md`.
+
+## Painel único da Arena (29/11/2026)
+O painel.arenaglobalcenter.com usa os mesmos endpoints do painel daqui (`/api/painel/vendas`, `/api/painel/leads`), servidor a servidor, com `Authorization: Bearer REI_INTEGRACAO_CHAVE` (`integracaoValida` em `api/_lib/painel.mjs`). O nome de quem fez a ação chega em `X-Painel-Usuario` e fica em `registrado_por` e no histórico da reserva. O painel próprio do REI (`/painel`) continua funcionando com a senha dele.

@@ -19,7 +19,20 @@ export function abrirSessao(res) {
 export function fecharSessao(res) {
   res.setHeader("Set-Cookie", `${COOKIE}=; Path=/; HttpOnly; Secure; SameSite=Strict; Max-Age=0`);
 }
+// Painel único da Arena (painel.arenaglobalcenter.com): fala com estes mesmos endpoints, servidor a servidor,
+// com Authorization: Bearer <REI_INTEGRACAO_CHAVE> (a mesma variável fica no Worker arena-events).
+export function integracaoValida(req) {
+  const certa = process.env.REI_INTEGRACAO_CHAVE || "";
+  const veio = String(req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  return Boolean(certa && veio) && confere(veio, certa);
+}
+/** Nome de quem fez a ação no painel único (só quando veio pela integração). */
+export function usuarioIntegracao(req) {
+  if (!integracaoValida(req)) return "";
+  try { return decodeURIComponent(String(req.headers["x-painel-usuario"] || "")).slice(0, 60); } catch { return ""; }
+}
 export function sessaoValida(req) {
+  if (integracaoValida(req)) return true;
   const m = (req.headers.cookie || "").match(new RegExp(`(?:^|;\\s*)${COOKIE}=([^;]+)`));
   if (!m) return false;
   const [exp, sig] = m[1].split(".");

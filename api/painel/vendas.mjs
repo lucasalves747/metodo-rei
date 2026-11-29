@@ -5,7 +5,7 @@ import crypto from "node:crypto";
 import { confirmarZelle, FORMAS, formaDe } from "../_lib/zelle.mjs";
 import { evento, emailOk } from "../_lib/square.mjs";
 import { codigoIngresso } from "../_lib/square.mjs";
-import { sessaoValida, vendas, ghlAtivo, pedidosGhl, juntar, listaEventos } from "../_lib/painel.mjs";
+import { sessaoValida, usuarioIntegracao, vendas, ghlAtivo, pedidosGhl, juntar, listaEventos } from "../_lib/painel.mjs";
 let cache = { chave: "", ate: 0, dados: null };
 
 // Reservas Zelle viram linhas de pedido: pendente não soma na receita até a equipe confirmar.
@@ -46,6 +46,7 @@ async function vendaManual(b, res) {
     id, data: new Date().toISOString(), status: "pendente", origem: "painel", forma, obs: limpa(b.obs, 300),
     evento: ev.slug, marca: ev.marca || "Método REI", cidade: ev.cidade, tipo: b.tipo, tipo_nome: t.nome, qtd,
     unit, subtotal, desconto: subtotal - total, total, cupom: "", comprador, email, telefone, idioma: "pt", convidados: [], utm: {},
+    registrado_por: b._por || "painel do REI",
     ref: /^[a-z0-9_-]{1,64}$/.test(String(b.ref || "").toLowerCase()) ? String(b.ref).toLowerCase() : "",
   };
   try { await confirmarZelle(z); }
@@ -62,6 +63,7 @@ async function vendaManual(b, res) {
 async function mudarZelle(req, res) {
   let b;
   try { b = await corpo(req); } catch { return json(res, 400, { erro: "pedido" }); }
+  b._por = usuarioIntegracao(req) ? usuarioIntegracao(req) + " (painel Arena)" : "";
   if (b.acao === "venda_manual") return vendaManual(b, res);
   const id = limpa(b.id, 12), status = String(b.status || "");
   if (!/^Z[0-9A-F]{6}$/.test(id) || !["confirmado", "cancelado", "pendente"].includes(status)) return json(res, 400, { erro: "dados" });
@@ -71,12 +73,13 @@ async function mudarZelle(req, res) {
   if (status === "confirmado") {
     if (!z.pedido && FORMAS[b.forma]) z.forma = b.forma; // marcar como pago: como o dinheiro chegou
     if (b.obs) z.obs = limpa(b.obs, 300);
+    if (b._por) z.registrado_por = b._por;
     try { await confirmarZelle(z); }
     catch (e) { console.error("zelle confirmar", e.message); await gravar(caminhoZelle(id), z); return json(res, 502, { erro: "Não foi possível criar o pedido: " + e.message }); }
   }
   z.status = status;
   z.confirmado_em = status === "confirmado" ? new Date().toISOString() : "";
-  z.historico = [...(z.historico || []), { status, em: new Date().toISOString() }];
+  z.historico = [...(z.historico || []), { status, em: new Date().toISOString(), por: b._por || "painel do REI" }];
   await gravar(caminhoZelle(id), z);
   cache.ate = 0;
   json(res, 200, { ok: true, status, email: z.email_status || "", email_erro: z.email_erro || "" });
