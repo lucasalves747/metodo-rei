@@ -92,6 +92,7 @@ svg text{fill:var(--muted);font-size:11px}
     <button role="tab" data-aba="vendas" aria-selected="true">Vendas</button>
     <button role="tab" data-aba="pedidos" aria-selected="false">Pedidos</button>
     <button role="tab" data-aba="leads" aria-selected="false">Leads</button>
+    <button role="tab" data-aba="afiliados" aria-selected="false">Afiliados</button>
   </div>
 </header>
 
@@ -134,11 +135,19 @@ svg text{fill:var(--muted);font-size:11px}
         <label>Como pagou<select name="forma"><option value="dinheiro">Dinheiro</option><option value="zelle">Zelle</option><option value="maquininha">Cartão na maquininha</option><option value="outro">Outro</option></select></label>
         <label>Valor recebido (US$) <span class="muted" id="vmCheio"></span><input name="total" type="number" min="0" step="0.01"></label>
         <label>Observação<input name="obs" placeholder="Ex.: pagou na porta"></label>
+        <label>Afiliado que indicou (código)<input name="ref" placeholder="opcional, ex.: joao-silva"></label>
       </div>
       <button class="btn" type="submit">Registrar venda</button> <button class="btn ghost" type="button" id="vmFechar">Fechar</button> <span id="vmMsg"></span>
     </form>
     <p class="muted" id="contaPedidos"></p>
     <div class="tabela"><table><thead><tr><th>Data</th><th>Nº</th><th>Comprador</th><th>Produto / evento</th><th>Tipo</th><th class="n">Qtd</th><th class="n">Total</th><th>Origem</th></tr></thead><tbody id="pedidos"></tbody></table></div>
+  </section>
+
+  <section id="aba-afiliados" hidden>
+    <p class="muted">Quem chega por um link com <b>?ref=código</b> fica marcado por 30 dias até a compra. O cadastro de afiliados é o mesmo do site de eventos: <a id="afCadastro" href="https://events.arenaglobalcenter.com/painel#afiliados" target="_blank" rel="noopener">cadastrar ou editar afiliados</a>.</p>
+    <div class="kpis" id="kpisAf"></div>
+    <div class="tabela"><table><thead><tr><th>Afiliado</th><th class="n">Visitas</th><th class="n">Visitantes</th><th class="n">Vendas</th><th class="n">Ingressos</th><th class="n">Receita</th><th class="n">Comissão</th><th class="n">Conversão</th><th></th></tr></thead><tbody id="afiliados"></tbody></table></div>
+    <div id="afDetalhe" style="margin-top:20px"></div>
   </section>
 
   <section id="aba-leads" hidden>
@@ -208,8 +217,9 @@ svg text{fill:var(--muted);font-size:11px}
   document.querySelectorAll("[data-aba]").forEach((b) => b.addEventListener("click", () => {
     aba = b.dataset.aba;
     document.querySelectorAll("[data-aba]").forEach((x) => x.setAttribute("aria-selected", x === b));
-    for (const s of ["vendas", "pedidos", "leads"]) $("#aba-" + s).hidden = s !== aba;
+    for (const s of ["vendas", "pedidos", "leads", "afiliados"]) $("#aba-" + s).hidden = s !== aba;
     if (aba === "leads" && !L) carregarLeads();
+    if (aba === "afiliados") carregarAfiliados();
   }));
 
   // ---------- dados ----------
@@ -423,7 +433,7 @@ svg text{fill:var(--muted);font-size:11px}
     try {
       const r = await api("/api/painel/vendas", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         acao: "venda_manual", evento: vm.evento.value, tipo: vm.tipo.value, qtd: vm.qtd.value, comprador: vm.comprador.value, email: vm.email.value,
-        telefone: vm.telefone.value, forma: vm.forma.value, total: vm.total.value, obs: vm.obs.value }) });
+        telefone: vm.telefone.value, forma: vm.forma.value, total: vm.total.value, obs: vm.obs.value, ref: vm.ref.value.trim().toLowerCase() }) });
       if (!r.ok) throw new Error(r.erro || "erro");
       msg.className = "ok";
       msg.innerHTML = `Venda registrada (${esc(r.id)}). ` + (r.email === "enviado" ? "Ingressos enviados por e-mail." : r.email === "sem_email" ? "Sem e-mail: envie o link dos ingressos pelo WhatsApp." : "E-mail não enviado: " + esc(r.email_erro || "")) +
@@ -432,6 +442,50 @@ svg text{fill:var(--muted);font-size:11px}
       await carregar(true);
     } catch (err) { msg.className = "err"; msg.textContent = "Não foi possível registrar: " + err.message; }
     btn.disabled = false;
+  });
+
+  // ---------- afiliados (cadastro central + vendas da Square) ----------
+  let A = null;
+  async function carregarAfiliados() {
+    $("#afiliados").innerHTML = '<tr><td colspan="9" class="muted">Carregando afiliados…</td></tr>';
+    try { A = await api(`/api/painel/afiliados?dias=${Math.max(1, Math.round((Date.now() - new Date(desde() + "T00:00:00Z")) / 864e5))}`); } catch { return; }
+    if (A.erro) { $("#afiliados").innerHTML = `<tr><td colspan="9" class="muted">${esc(A.erro)}</td></tr>`; return; }
+    if (A.painel) $("#afCadastro").href = A.painel;
+    renderAfiliados();
+  }
+  function renderAfiliados() {
+    if (!A || !V) return;
+    const por = {};
+    const linha = (c) => (por[c] = por[c] || { codigo: c, nome: "", comissao_pct: 0, ativo: 1, cadastrado: false, visitas: 0, visitantes: 0, pedidos: 0, ingressos: 0, receita: 0 });
+    for (const a of A.afiliados) Object.assign(linha(a.codigo), a, { cadastrado: true });
+    for (const v of A.visitas) Object.assign(linha(v.codigo), { visitas: v.visitas, visitantes: v.visitantes });
+    for (const l of V.linhas) {
+      if (!l.ref || (l.origem === "zelle" && l.zelle_status !== "confirmado")) continue;
+      const x = linha(l.ref); x.pedidos++; x.ingressos += l.qtd || 0; x.receita += l.liquido || 0;
+    }
+    const ls = Object.values(por).sort((a, b) => b.receita - a.receita || b.visitas - a.visitas);
+    const tot = ls.reduce((s, a) => ({ v: s.v + a.visitantes, p: s.p + a.pedidos, r: s.r + a.receita, c: s.c + a.receita * (a.comissao_pct || 0) / 100 }), { v: 0, p: 0, r: 0, c: 0 });
+    $("#kpisAf").innerHTML = [["Afiliados ativos", num(ls.filter((a) => a.cadastrado && a.ativo).length)], ["Visitantes por afiliados", num(tot.v)], ["Vendas de afiliados", num(tot.p)], ["Receita de afiliados", usd(tot.r)], ["Comissões", usd(tot.c)]]
+      .map(([k, v]) => `<div class="kpi"><small>${k}</small><b>${v}</b></div>`).join("");
+    $("#afiliados").innerHTML = ls.length ? ls.map((a) => `<tr><td><b>${esc(a.nome || a.codigo)}</b><br><span class="muted">ref=${esc(a.codigo)}${a.cadastrado ? "" : " · não cadastrado"}</span></td>
+      <td class="n">${num(a.visitas)}</td><td class="n">${num(a.visitantes)}</td><td class="n"><b>${num(a.pedidos)}</b></td><td class="n">${num(a.ingressos)}</td><td class="n">${usd(a.receita)}</td>
+      <td class="n">${a.comissao_pct ? usd(a.receita * a.comissao_pct / 100) + ` <span class="muted">(${a.comissao_pct}%)</span>` : "—"}</td><td class="n">${a.visitantes ? (a.pedidos / a.visitantes * 100).toFixed(1) + "%" : "—"}</td>
+      <td><button type="button" class="zbtn" data-aflinks="${esc(a.codigo)}">Links</button><button type="button" class="zbtn" data-afvendas="${esc(a.codigo)}">Vendas</button></td></tr>`).join("")
+      : '<tr><td colspan="9" class="muted">Nenhum afiliado ainda. Cadastre no painel de eventos (o cadastro é o mesmo para todos os sites).</td></tr>';
+  }
+  $("#afiliados").addEventListener("click", (e) => {
+    const bl = e.target.closest("[data-aflinks]"), bv = e.target.closest("[data-afvendas]");
+    if (bl) {
+      const c = bl.dataset.aflinks, hoje = new Date().toISOString().slice(0, 10);
+      const destinos = [["Página inicial", "/"], ...V.eventos.filter((ev) => ev.precos && (!ev.fim || ev.fim >= hoje)).map((ev) => [`${ev.marca} ${ev.cidade}`, "/" + ev.slug])];
+      $("#afDetalhe").innerHTML = `<h3>Links de ${esc(c)}</h3><p class="muted">Qualquer link do site com ?ref=${esc(c)} conta para o afiliado por 30 dias, até a compra.</p>` +
+        destinos.map(([n, p]) => { const u = `https://www.metodorei.com${p}?ref=${encodeURIComponent(c)}`; return `<p>${esc(n)}<br><input readonly value="${esc(u)}" style="width:100%;max-width:560px" onclick="this.select();try{navigator.clipboard.writeText(this.value)}catch(e){}"></p>`; }).join("");
+    }
+    if (bv) {
+      const c = bv.dataset.afvendas, vs = V.linhas.filter((l) => l.ref === c);
+      $("#afDetalhe").innerHTML = `<h3>Vendas de ${esc(c)}</h3>` + (vs.length ? `<table><thead><tr><th>Data</th><th>Comprador</th><th>Produto / evento</th><th class="n">Qtd</th><th class="n">Total</th></tr></thead><tbody>${vs.map((l) => `<tr><td>${esc(new Date(l.data).toLocaleDateString("pt-BR"))}</td><td>${esc(l.comprador || "")}</td><td>${esc(l.descricao || "")}</td><td class="n">${l.qtd || ""}</td><td class="n">${usd(l.liquido)}</td></tr>`).join("")}</tbody></table>` : '<p class="muted">Nenhuma venda no período.</p>');
+    }
+    if (bl || bv) $("#afDetalhe").scrollIntoView({ behavior: "smooth" });
   });
 
   // ---------- leads ----------

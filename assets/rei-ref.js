@@ -1,30 +1,38 @@
-/* Método REI — rastreamento de afiliados (?ref=CODIGO).
-   Guarda o código por 30 dias (cookie em .metodorei.com + localStorage) e o repassa
-   para links internos, checkouts em pag.metodorei.com, WhatsApp, formulários e redirecionamentos.
-   Em pag.metodorei.com (GHL) também preenche campos "referral"/"ref" do checkout.
-   API: window.REI_REF.get() e window.REI_REF.decorate(url). */
+/* Método REI — usa o script de afiliados padrão (arena-events/public/assets/ref.js). Não edite aqui: edite lá e copie.
+   Mantém o cookie "rei_ref" (quem já chegou por link continua marcado) e registra as visitas no cadastro central. */
+window.AE_REF_CONFIG = window.AE_REF_CONFIG || { site: "metodorei", dominio: "metodorei.com", chave: "rei_ref", endpoint: "https://events.arenaglobalcenter.com/api/ref/visita" };
+/* Arena — rastreamento de afiliados (?ref=CODIGO), padrão de todos os sites com carrinho.
+   Mesmo comportamento do rei-ref.js do Método REI: guarda o código por 30 dias (cookie no domínio + localStorage),
+   o ?ref= mais recente vale, e repassa o código para links internos, WhatsApp, formulários e checkout.
+   A mais: registra as visitas (uma por página por sessão) no cadastro central de afiliados (events.arenaglobalcenter.com),
+   para o painel mostrar o funil visita → lead → compra de cada afiliado.
+   Configuração opcional antes do script: window.AE_REF_CONFIG = { site: "metodorei", dominio: "metodorei.com", endpoint: "https://events.arenaglobalcenter.com/api/ref/visita" }.
+   API: window.REI_REF / window.AE_REF → get(), decorate(url). */
 (function () {
   "use strict";
-  if (window.REI_REF) return;
+  if (window.AE_REF) return;
+  var CFG = window.AE_REF_CONFIG || {};
 
-  var KEY = "rei_ref", PARAM = "ref", DAYS = 30, MAX_AGE = DAYS * 864e5;
-  var VALID = /^[A-Za-z0-9_-]{1,64}$/;
-  var ROOT_DOMAIN = "metodorei.com";
+  var KEY = CFG.chave || "ae_ref", PARAM = "ref", DAYS = 30, MAX_AGE = DAYS * 864e5;
+  var VALID = /^[a-z0-9_-]{1,64}$/; // códigos sempre em minúsculas
+  var ROOT_DOMAIN = CFG.dominio || location.hostname.split(".").slice(-2).join(".");
+  var SITE = CFG.site || "events", ENDPOINT = CFG.endpoint || "/api/ref/visita";
   var WA_HOSTS = /^(wa\.me|api\.whatsapp\.com|web\.whatsapp\.com|(www\.)?whatsapp\.com)$/i;
   var host = location.hostname;
   var onRoot = host === ROOT_DOMAIN || host.slice(-ROOT_DOMAIN.length - 1) === "." + ROOT_DOMAIN;
 
   function valid(v) { return typeof v === "string" && VALID.test(v); }
+  function norm(v) { return typeof v === "string" ? v.trim().toLowerCase() : v; }
 
   function readCookie() {
-    var m = document.cookie.match(/(?:^|;\s*)rei_ref=([^;]*)/);
+    var m = document.cookie.match(new RegExp("(?:^|;\\s*)" + KEY + "=([^;]*)"));
     if (!m) return null;
-    try { var v = decodeURIComponent(m[1]); return valid(v) ? v : null; } catch (e) { return null; }
+    try { var v = norm(decodeURIComponent(m[1])); return valid(v) ? v : null; } catch (e) { return null; }
   }
   function readStorage() {
     try {
       var o = JSON.parse(localStorage.getItem(KEY) || "null");
-      if (o && valid(o.code) && o.exp > Date.now()) return o.code;
+      if (o && valid(norm(o.code)) && o.exp > Date.now()) return norm(o.code); // códigos antigos com maiúsculas continuam valendo
       if (o) localStorage.removeItem(KEY);
     } catch (e) {}
     return null;
@@ -39,7 +47,7 @@
 
   // O ?ref= mais recente sempre substitui o anterior.
   var fromUrl = null;
-  try { fromUrl = new URLSearchParams(location.search).get(PARAM); } catch (e) {}
+  try { fromUrl = norm(new URLSearchParams(location.search).get(PARAM)); } catch (e) {}
   if (valid(fromUrl)) save(fromUrl); else fromUrl = null;
 
   function get() { return fromUrl || readCookie() || readStorage(); }
@@ -114,8 +122,28 @@
     for (var j = 0; j < forms.length; j++) decorateForm(forms[j]);
   }
 
+  // Visita: uma por página por sessão, enquanto houver código de afiliado guardado.
+  function visitante() {
+    try {
+      var v = localStorage.getItem("ae_vid");
+      if (!v) { v = (crypto.randomUUID ? crypto.randomUUID() : String(Date.now()) + Math.random().toString(16).slice(2)).slice(0, 36); localStorage.setItem("ae_vid", v); }
+      return v;
+    } catch (e) { return ""; }
+  }
+  function registrarVisita() {
+    var code = get();
+    if (!code || !navigator.sendBeacon) return;
+    var marca = "ae_vis:" + code + ":" + location.pathname;
+    try { if (sessionStorage.getItem(marca)) return; sessionStorage.setItem(marca, "1"); } catch (e) {}
+    var utm = ""; try { utm = new URLSearchParams(location.search).get("utm_source") || ""; } catch (e) {}
+    try {
+      navigator.sendBeacon(ENDPOINT, new Blob([JSON.stringify({ ref: code, site: SITE, caminho: location.pathname, visitante: visitante(), utm_source: utm })], { type: "text/plain" }));
+    } catch (e) {}
+  }
+
   function start() {
     if (!get()) return;
+    registrarVisita();
     scan(document);
     if ("MutationObserver" in window) {
       new MutationObserver(function (list) {
@@ -148,7 +176,8 @@
     };
   }
 
-  window.REI_REF = { get: get, decorate: decorate };
+  window.AE_REF = { get: get, decorate: decorate };
+  if (!window.REI_REF) window.REI_REF = window.AE_REF; // o checkout usa REI_REF
 
   if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start);
   else start();

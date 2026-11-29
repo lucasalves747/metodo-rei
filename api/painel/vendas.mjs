@@ -14,7 +14,7 @@ function linhaZelle(z) {
   return {
     id: z.id, numero: z.id, data: z.data, origem: "zelle", zelle_status: z.status, zelle_confirmado_em: z.confirmado_em || "",
     total, desconto: z.desconto / 100, reembolso: 0, taxa: 0, liquido: ok ? total : 0, recibo: "", ref_ghl: "",
-    descricao: `${z.marca} ${z.cidade} · ${z.tipo_nome}`, metodo: FORMAS[formaDe(z)].nome, forma: formaDe(z), manual: z.origem === "painel", obs: z.obs || "", produto: z.marca, metodo_rei: true,
+    ref: String(z.ref || "").toLowerCase(), descricao: `${z.marca} ${z.cidade} · ${z.tipo_nome}`, metodo: FORMAS[formaDe(z)].nome, forma: formaDe(z), manual: z.origem === "painel", obs: z.obs || "", produto: z.marca, metodo_rei: true,
     evento: z.evento, tipo: z.tipo, tipo_nome: z.tipo_nome, qtd: ok || z.status === "pendente" ? z.qtd : 0, cupom: z.cupom || "",
     utm: Object.entries(z.utm || {}).map(([k, v]) => `${k}=${v}`).join(" "), idioma: z.idioma || "",
     comprador: z.comprador, email: z.email, telefone: z.telefone, link: z.link || "", pedido_square: z.pedido || "",
@@ -45,7 +45,8 @@ async function vendaManual(b, res) {
   const z = {
     id, data: new Date().toISOString(), status: "pendente", origem: "painel", forma, obs: limpa(b.obs, 300),
     evento: ev.slug, marca: ev.marca || "Método REI", cidade: ev.cidade, tipo: b.tipo, tipo_nome: t.nome, qtd,
-    unit, subtotal, desconto: subtotal - total, total, cupom: "", comprador, email, telefone, idioma: "pt", convidados: [], utm: {}, ref: "",
+    unit, subtotal, desconto: subtotal - total, total, cupom: "", comprador, email, telefone, idioma: "pt", convidados: [], utm: {},
+    ref: /^[a-z0-9_-]{1,64}$/.test(String(b.ref || "").toLowerCase()) ? String(b.ref).toLowerCase() : "",
   };
   try { await confirmarZelle(z); }
   catch (e) { console.error("venda manual", e.message); return json(res, 502, { erro: "Não foi possível criar o pedido: " + e.message }); }

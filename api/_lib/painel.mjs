@@ -120,7 +120,7 @@ export async function vendas(desde) {
     const c = cli[o.customer_id || (p && p.customer_id)];
     const itens = o.line_items || [];
     const base = {
-      id: o.id, numero: o.id.slice(-8).toUpperCase(), data: o.created_at, origem,
+      id: o.id, numero: o.id.slice(-8).toUpperCase(), data: o.created_at, origem, ref: String(md.ref || "").toLowerCase(),
       total, desconto: din(o.total_discount_money), reembolso, taxa, liquido: Math.round((total - reembolso) * 100) / 100,
       recibo: (p && p.receipt_url) || "", ref_ghl: (p && p.reference_id) || o.reference_id || "",
       descricao: (p && p.statement_description_identifier) || itens.map((i) => i.name).filter(Boolean).join(", "),
