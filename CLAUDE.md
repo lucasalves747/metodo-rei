@@ -7,7 +7,7 @@
 Site do Método REI: home e páginas por cidade (Miami, Dallas, Orlando, Boston…) geradas de `eventos/eventos.json`, em PT/EN/ES, com checkout próprio (Square + Zelle), painel de vendas e webhooks para o GHL.
 
 - **Domínio(s):** metodorei.com, www.metodorei.com, evento.metodorei.com. Checkout antigo: pag.metodorei.com (GHL)
-- **Repositório:** https://github.com/lucasalves747/metodo-rei.git · branch `main` · último commit 0660c40 2026-11-20 Jake Belieny: feat: confirmar Zelle no painel cria o pedido na Square e envia os ingressos por e-mail
+- **Repositório:** https://github.com/hewertonscheidegger/metodo-rei.git (privado) · branch `main` · remote `lucas` = https://github.com/lucasalves747/metodo-rei.git (antigo, push duplo: a hospedagem ainda publica dele)
 
 ## Stack
 HTML estático gerado por `node eventos/build.mjs` (sem framework) + Vercel Functions em `api/` (Node, ESM `.mjs`). Sem `package.json`.
