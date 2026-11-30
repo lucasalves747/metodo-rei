@@ -74,3 +74,5 @@ Está vendendo ingressos: teste no sandbox Square antes de qualquer mudança no 
 
 ## Painel único da Arena (29/11/2026)
 O painel.arenaglobalcenter.com usa os mesmos endpoints do painel daqui (`/api/painel/vendas`, `/api/painel/leads`), servidor a servidor, com `Authorization: Bearer REI_INTEGRACAO_CHAVE` (`integracaoValida` em `api/_lib/painel.mjs`). O nome de quem fez a ação chega em `X-Painel-Usuario` e fica em `registrado_por` e no histórico da reserva. O painel próprio do REI (`/painel`) continua funcionando com a senha dele.
+
+**Check-in na porta (painel único → Check-in):** `GET /api/painel/vendas?so=eventos` (catálogo, rápido) e `?porta=<slug>` (resumo do evento), `&codigo=` (QR `MREI:<pedido>:<n>:<assinatura>` ou código `MR-XXXXXX-NN`; o QR é conferido com `TICKET_SECRET` e, se o pedido for novo demais para o cache, lido direto da Square), `&chave=&n=` (um ingresso) e `&q=` (busca por nome/e-mail/telefone/código). `porta=*` só identifica o ingresso. Só leitura: as entradas ficam no D1 do arena-events (`checkins_rei`). Vendas dos funis do Salee.ai (pag.metodorei.com) não têm QR; na porta entram pela busca do nome.
